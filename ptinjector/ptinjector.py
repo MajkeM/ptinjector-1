@@ -687,14 +687,14 @@ class PtInjector:
            
 
             if confirmed:
-                self.print_message(f"Vulnerable to {vulnerability_description}", "VULN", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
+                self.print_message("Vulnerable", "VULN", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
                 self.print_message(f"Executed payloads:", "TITLE", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=12)
                 for c in confirmed:
                     self.print_message(c, "TEXT", condition=not self.use_json, colortext=False, indent=16)
             elif incomplete:
                 self.print_message(f"Inconclusive test for {vulnerability_description} due to request errors", "WARNING", condition=not self.use_json, colortext=False, clear_to_eol=True, indent=8)
             else:
-                self.print_message(f"Not vulnerable to {vulnerability_description}", "OK", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
+                self.print_message("Not vulnerable", "OK", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
 
         print_results_for_parameter(parameter=parameter, confirmed=confirmed_payloads, sent_list=sent_payloads)
 
@@ -710,65 +710,88 @@ class PtInjector:
         self.send_initial_request(args)
         self.prepare_initial_redirect()
 
+        tests_by_parameter = {}
+
         self.progress_completed = 0
         self.progress_total = 0
 
-        for definition in self.LOADED_DEFINITIONS.values():
-            parameter_count = sum(1 for _ in self.generate_request_data(args,   redirect=definition.get("redirect", True),place=definition.get("place"), ))
-            self.progress_total += (
-            self.calculate_number_of_payloads(
-                definition.get("payloads", [])
-            )
-            * parameter_count
-        )
+        for vulnerability_name, definition_contents in self.LOADED_DEFINITIONS.items():
+            for request_data in self.generate_request_data(
+                args,
+                redirect=definition_contents.get("redirect", True),
+                place=definition_contents.get("place"),
+            ):
+                    
+                key = (
+                    definition_contents.get("place"),
+                    request_data["parameter"],
+                )        
+
+                if key not in tests_by_parameter:
+                    tests_by_parameter[key] = []
+
+                tests_by_parameter[key].append(
+                    (vulnerability_name, definition_contents, request_data)
+                )
+
+                self.progress_total += self.calculate_number_of_payloads(
+                    definition_contents.get("payloads", [])
+                )
+
+
         self.progress_active = (
             self.progress_total > 0 and not self.use_json
         )
         
-        for vulnerability_name, definition_contents in self.LOADED_DEFINITIONS.items():
+        for key, parameter_tests in tests_by_parameter.items():
+            parameter = key[1]
+
             if self.abort_scan:
                 break
-            if not definition_contents.get("payloads", False):
-                vulnerability_description = definition_contents.get('description', vulnerability_name) 
-                self.print_message(
-                    f"No payloads available to test for {vulnerability_description} vulnerability"
-                    + bool(self.args.technology)
-                    * f" with chosen technology: {', '.join(self.args.technology)}",
-                    "WARNING",
-                    condition=not self.use_json,
-                    colortext=False,
-                    clear_to_eol=True,
-                )
-                continue
 
-            self.is_valid_request(args, place=definition_contents.get("place"))
-            vulnerability_description: str = definition_contents.get('description', vulnerability_name)
-            self.ptjsonlib.add_to_log(f"Testing for [{vulnerability_description}] vulnerability")
             self.print_message(
-                "Testing: " + (vulnerability_description or vulnerability_name.upper()),
-                "TITLE",
-                colortext=True,
-                condition=not self.use_json,
-                newline_above=True,
-            )
+                                f"Testing parameter: <{ptprinthelper.get_colored_text(parameter, 'TITLE')}>",
+                                "TITLE",
+                                condition=not self.use_json,
+                                colortext=False,
+                                clear_to_eol=True,
+                                newline_above=True,
+                                indent=0
+                            )
+            for vulnerability_name, definition_contents, request_data in parameter_tests:
+
+                if not definition_contents.get("payloads", False):
+                    
+                    vulnerability_description = definition_contents.get('description', vulnerability_name) 
+                    self.print_message(
+                        f"No payloads available to test for {vulnerability_description} vulnerability"
+                        + bool(self.args.technology)
+                        * f" with chosen technology: {', '.join(self.args.technology)}",
+                        "WARNING",
+                        condition=not self.use_json,
+                        colortext=False,
+                        clear_to_eol=True,
+                    )
+                    continue
+
+                self.is_valid_request(args, place=definition_contents.get("place"))
+                vulnerability_description: str = definition_contents.get('description', vulnerability_name)
+                self.ptjsonlib.add_to_log(f"Testing for [{vulnerability_description}] vulnerability")
+                self.print_message(
+                    (vulnerability_description or vulnerability_name.upper()),
+                    "TITLE",
+                    colortext=True,
+                    condition=not self.use_json,
+                    newline_above=True,
+                    indent=4
+                )
 
 
-            for request_data in self.generate_request_data(
-                args, redirect=definition_contents.get("redirect", True),  place=definition_contents.get("place")
-            ):
-                parameter = request_data['parameter']
+           
                 self.ptjsonlib.add_to_log(f"Testing [{parameter}] parameter")
                 self.ptjsonlib.add_to_log("Send payloads:")
 
-                self.print_message(
-                    f"Testing parameter: <{ptprinthelper.get_colored_text(parameter, 'TITLE')}>",
-                    "TITLE",
-                    condition=not self.use_json,
-                    colortext=False,
-                    clear_to_eol=True,
-                    newline_above=False,
-                    indent=4
-                )
+                
 
 
 
